@@ -1,0 +1,189 @@
+version: '3.8'
+
+services:
+  # Bases de datos
+  mysql-agendamiento:
+    image: mysql:8.0
+    container_name: mysql-agendamiento
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: citas_medicas
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_agendamiento_data:/var/lib/mysql
+    networks:
+      - citas-medicas-network
+
+  mysql-medicos:
+    image: mysql:8.0
+    container_name: mysql-medicos
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: medicos
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_medicos_data:/var/lib/mysql
+    networks:
+      - citas-medicas-network
+
+  mysql-pacientes:
+    image: mysql:8.0
+    container_name: mysql-pacientes
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: pacientes
+    ports:
+      - "3308:3306"
+    volumes:
+      - mysql_pacientes_data:/var/lib/mysql
+    networks:
+      - citas-medicas-network
+
+  mysql-notificaciones:
+    image: mysql:8.0
+    container_name: mysql-notificaciones
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: password
+      MYSQL_DATABASE: notificaciones
+    ports:
+      - "3309:3306"
+    volumes:
+      - mysql_notificaciones_data:/var/lib/mysql
+    networks:
+      - citas-medicas-network
+
+  # RabbitMQ
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq-citas
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: admin
+      RABBITMQ_DEFAULT_PASS: admin123
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - citas-medicas-network
+
+  # Microservicios
+  api-gateway:
+    build: ./microservicios/api-gateway
+    container_name: api-gateway
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - PORT=3000
+      - AGENDAMIENTO_SERVICE=http://agendamiento:3001
+      - MEDICOS_SERVICE=http://medicos:3002
+      - PACIENTES_SERVICE=http://pacientes:3003
+      - NOTIFICACIONES_SERVICE=http://notificaciones:3004
+    depends_on:
+      - agendamiento
+      - medicos
+      - pacientes
+      - notificaciones
+    networks:
+      - citas-medicas-network
+
+  agendamiento:
+    build: ./microservicios/agendamiento
+    container_name: agendamiento-service
+    restart: unless-stopped
+    environment:
+      - PORT=3001
+      - DB_HOST=mysql-agendamiento
+      - DB_USER=root
+      - DB_PASSWORD=password
+      - DB_NAME=citas_medicas
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - MEDICOS_SERVICE=http://medicos:3002
+      - PACIENTES_SERVICE=http://pacientes:3003
+    depends_on:
+      - mysql-agendamiento
+      - rabbitmq
+    networks:
+      - citas-medicas-network
+
+  medicos:
+    build: ./microservicios/medicos
+    container_name: medicos-service
+    restart: unless-stopped
+    environment:
+      - PORT=3002
+      - DB_HOST=mysql-medicos
+      - DB_USER=root
+      - DB_PASSWORD=password
+      - DB_NAME=medicos
+    depends_on:
+      - mysql-medicos
+    networks:
+      - citas-medicas-network
+
+  pacientes:
+    build: ./microservicios/pacientes
+    container_name: pacientes-service
+    restart: unless-stopped
+    environment:
+      - PORT=3003
+      - DB_HOST=mysql-pacientes
+      - DB_USER=root
+      - DB_PASSWORD=password
+      - DB_NAME=pacientes
+    depends_on:
+      - mysql-pacientes
+    networks:
+      - citas-medicas-network
+
+  notificaciones:
+    build: ./microservicios/notificaciones
+    container_name: notificaciones-service
+    restart: unless-stopped
+    environment:
+      - PORT=3004
+      - DB_HOST=mysql-notificaciones
+      - DB_USER=root
+      - DB_PASSWORD=password
+      - DB_NAME=notificaciones
+      - RABBITMQ_URL=amqp://admin:admin123@rabbitmq:5672
+      - PACIENTES_SERVICE=http://pacientes:3003
+      - MEDICOS_SERVICE=http://medicos:3002
+    depends_on:
+      - mysql-notificaciones
+      - rabbitmq
+    networks:
+      - citas-medicas-network
+
+  # Frontend
+  frontend:
+    build: ./frontend
+    container_name: frontend-citas
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:3000
+    depends_on:
+      - api-gateway
+    networks:
+      - citas-medicas-network
+
+volumes:
+  mysql_agendamiento_data:
+  mysql_medicos_data:
+  mysql_pacientes_data:
+  mysql_notificaciones_data:
+  rabbitmq_data:
+
+networks:
+  citas-medicas-network:
+    driver: bridge
